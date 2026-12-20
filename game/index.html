@@ -1,0 +1,286 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NIGHTINGALE AIR: Rooftop Rescue</title>
+<style>html,body{margin:0;background:#160b33;height:100%;overflow:hidden}canvas{display:block;width:100vw;height:100vh;object-fit:contain;background:#24104d}</style></head>
+<body><canvas id="c" width="1280" height="480"></canvas><script>
+"use strict";
+const cv=document.getElementById('c'),x=cv.getContext('2d'),W=1280,H=480;
+const Q=new URLSearchParams(location.search),SHOT=Q.get('shot')||'',TEST=Q.get('test')==='1';
+let seed=(parseInt(Q.get('seed')||'7',10)||7)>>>0;
+function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+function rr(a,b){return a+rnd()*(b-a)} function clamp(v,a,b){return v<a?a:v>b?b:v}
+const F=(s,w)=>`${w||800} ${s}px Arial,Helvetica,sans-serif`;
+let S;
+function fresh(mode){
+ seed=(parseInt(Q.get('seed')||'7',10)||7)>>>0;
+ S={mode:mode||'title',t:0,leg:1,rings:0,total:9,streak:0,mult:1,score:0,px:492,py:235,vx:0,vy:0,
+ speed:148,alt:1840,hdg:72,fuel:82,o2:76,hull:94,wind:14,patient:false,decision:null,decided:0,
+ ring:{x:765,y:218,r:150,z:1},phase:'rings',landT:0,msg:'',radio:['TOWER: Clear corridor','MEDIC: Patient stable','WIND: Crosswind 14 kt'],
+ parts:{nose:96,wingL:88,wingR:92,tail:90,eng:94},flash:0,shake:0,stars:[],towers:[],win:false};
+ for(let i=0;i<90;i++)S.stars.push([rnd()*W,rnd()*180,1+rnd()*2]);
+ for(let i=0;i<46;i++){let side=i%2?-1:1;S.towers.push({d:rnd(),side,off:rr(0,260),h:rr(55,185),w:rr(34,72),hue:rnd(),lit:rnd()})}
+ S.towers.sort((a,b)=>b.d-a.d); newRing(true); return S;
+}
+function newRing(first){
+ if(S.rings>=S.total){S.phase='land';S.ring={x:640,y:250,r:190,z:1};S.radio.unshift('TOWER: Hospital strip in sight — land wide!');return}
+ S.ring={x:first?765:640+rr(-210,210),y:first?218:218+rr(-60,60),r:150,z:1};
+ if(S.rings===3&&!S.patient){S.patient=true;S.leg=2;S.radio.unshift('MEDIC: Patient aboard! Leg 2 — deliver east')}
+ if(S.rings===6){S.leg=3;S.radio.unshift('TOWER: Leg 3 — final approach corridor')}
+}
+function decide(n){
+ if(!S.decision)return; const d=S.decision;S.decision=null;S.decided++;
+ if(d.id===0){if(n===1){S.fuel=clamp(S.fuel+14,0,100);S.score+=150;S.msg='Rooftop fuel cache +14'}else{S.o2=clamp(S.o2+16,0,100);S.score+=150;S.msg='Oxygen swap +16'}}
+ else if(d.id===1){if(n===1){S.speed+=22;S.score+=250;S.msg='River express lane!'}else{S.hull=clamp(S.hull+10,0,100);S.msg='Calm avenue — hull patched'}}
+ else{if(n===1){S.mult=Math.min(5,S.mult+1);S.msg='Shortcut! Multiplier up'}else{S.fuel=clamp(S.fuel+10,0,100);S.o2=clamp(S.o2+10,0,100);S.msg='Safe corridor +fuel +O2'}}
+ S.radio.unshift('CREW: '+S.msg);
+}
+const DECISIONS=[{id:0,q:'ROOFTOP STOP?',a:'[1] FUEL CACHE',b:'[2] OXYGEN SWAP'},
+{id:1,q:'CROSSWIND AHEAD',a:'[1] RIVER EXPRESS',b:'[2] CALM AVENUE'},
+{id:2,q:'FINAL SHORTCUT?',a:'[1] THREAD TOWERS',b:'[2] SAFE CORRIDOR'}];
+const keys={};let mouse=null;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+ if(e.key==='Enter'&&(S.mode==='title'||S.mode==='win'||S.mode==='lose')){fresh('play')}
+ if((e.key==='r'||e.key==='R'))fresh('play');
+ if(e.key==='p'||e.key==='P'){if(S.mode==='play')S.mode='pause';else if(S.mode==='pause')S.mode='play'}
+ if(e.key==='1')decide(1); if(e.key==='2')decide(2);
+ if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse={x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}});
+cv.addEventListener('mousedown',()=>{if(S.mode==='title')fresh('play')});
+function step(dt,auto,idle){
+ if(S.mode!=='play')return; S.t+=dt;
+ let ax=0,ay=0;
+ if(auto){const tx=S.phase==='land'?640:S.ring.x,ty=S.phase==='land'?285:S.ring.y;
+   ax=clamp((tx-S.px)*.012,-1,1);ay=clamp((ty-S.py)*.012,-1,1);
+   if(S.decision)decide(1);}
+ else if(!idle){
+   if(keys.a||keys.arrowleft)ax-=1; if(keys.d||keys.arrowright)ax+=1;
+   if(keys.w||keys.arrowup)ay-=1; if(keys.s||keys.arrowdown)ay+=1;
+   if(mouse&&!ax&&!ay){ax=clamp((mouse.x-S.px)*.008,-1,1);ay=clamp((mouse.y-S.py)*.008,-1,1)}
+ }
+ const boost=(keys.shift||auto)?.35:0,brake=keys[' ']?.55:0;
+ S.vx+= (ax*260 - S.vx*2.2 + (idle?S.wind*3.2:S.wind*.55))*dt;
+ S.vy+= (ay*210 - S.vy*2.2 + (idle?26:0))*dt;
+ S.px=clamp(S.px+S.vx*dt,300,980);S.py=clamp(S.py+S.vy*dt,105,350);
+ S.speed=clamp(148+boost*70-brake*55+S.vx*.08,72,238);
+ S.alt=Math.max(220,1840+(235-S.py)*7);S.hdg=(72+S.vx*.09+360)%360;
+ S.fuel-=dt*(idle?2.6:1.05+boost);S.o2-=dt*(S.patient?.72:.38);
+ if(S.phase==='rings'){
+   S.ring.z-=dt*(.34+boost*.18-brake*.12);
+   if(S.ring.z<=0){
+     const d=Math.hypot(S.px-S.ring.x,S.py-S.ring.y);
+     if(d<118){S.rings++;S.streak++;S.mult=1+Math.floor(S.streak/2);const pts=300*S.mult;S.score+=pts;
+       S.msg='RING '+S.rings+'/9  +'+pts;S.flash=1;S.radio.unshift('MEDIC: Clean ring! Streak x'+S.streak);
+       if((S.rings===3||S.rings===6||S.rings===8)&&S.decided<3)S.decision=DECISIONS[S.decided];
+       newRing(false);
+     }else{S.streak=0;S.mult=1;S.hull-=idle?22:13;S.parts.wingL-=8;S.parts.tail-=6;S.shake=8;
+       S.msg='MISSED RING — HULL HIT';S.radio.unshift('TOWER: Missed ring, watch the towers!');
+       S.ring.z=.85;S.ring.x=640+rr(-180,180);S.ring.y=205+rr(-60,60);}
+   }
+ }else{
+   S.landT+=dt;const aligned=Math.abs(S.px-640)<150&&S.py>235;
+   if(auto){S.px+=(640-S.px)*dt*1.4;S.py+=(292-S.py)*dt*1.4}
+   if(S.landT>3.2){if(aligned||auto){S.mode='win';S.win=true;S.score+=1200+Math.round(S.fuel*8+S.o2*6+S.hull*5)}
+     else{S.hull-=24;S.landT=1.4;S.msg='ROUGH APPROACH — GO AROUND';S.shake=9}}
+ }
+ if(S.fuel<=0||S.o2<=0||S.hull<=0){S.mode='lose';S.win=false}
+ S.flash=Math.max(0,S.flash-dt*1.6);S.shake=Math.max(0,S.shake-dt*18);
+}
+function panel(px,py,pw,ph,fill){x.fillStyle=fill||'rgba(13,10,48,.88)';x.strokeStyle='#2ee6d6';x.lineWidth=3;
+ x.beginPath();x.roundRect(px,py,pw,ph,12);x.fill();x.stroke()}
+function txt(s,px,py,size,col,align,w){x.font=F(size,w);x.fillStyle=col||'#fff';x.textAlign=align||'left';
+ x.shadowColor='rgba(0,0,0,.85)';x.shadowBlur=4;x.fillText(s,px,py);x.shadowBlur=0}
+function sky(){
+ const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#2b1166');g.addColorStop(.42,'#8e2470');
+ g.addColorStop(.68,'#e85d75');g.addColorStop(.82,'#ffb36b');g.addColorStop(1,'#173a6e');
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.fillStyle='#fff3c4';x.beginPath();x.arc(640,318,62,0,7);x.fill();
+ x.fillStyle='rgba(255,180,110,.35)';x.beginPath();x.arc(640,318,92,0,7);x.fill();
+ for(const s of S.stars){x.fillStyle='rgba(255,255,255,.9)';x.fillRect(s[0],s[1],s[2],s[2])}
+ // distant skyline
+ for(let i=0;i<28;i++){const bw=46,bx=i*bw-8,bh=52+((i*53)%95);x.fillStyle=i%2?'#34165e':'#421a68';
+  x.fillRect(bx,348-bh,bw-5,bh);x.fillStyle='#ffd66e';
+  for(let j=0;j<7;j++)if((i*7+j*3)%3)x.fillRect(bx+7+(j%3)*13,348-bh+12+Math.floor(j/3)*24,6,8)}
+ // city ground perspective + river
+ x.fillStyle='#12275e';x.beginPath();x.moveTo(0,H);x.lineTo(330,348);x.lineTo(950,348);x.lineTo(W,H);x.closePath();x.fill();
+ x.fillStyle='#0e7fa8';x.beginPath();x.moveTo(520,H);x.lineTo(610,348);x.lineTo(690,348);x.lineTo(850,H);x.closePath();x.fill();
+ x.strokeStyle='rgba(120,240,255,.8)';x.lineWidth=3;
+ for(let i=0;i<7;i++){const y=360+i*i*2.6+i*8;x.beginPath();x.moveTo(330-(y-348)*2.6,y);x.lineTo(950+(y-348)*2.6,y);x.stroke()}
+ for(let i=-6;i<=6;i++){x.strokeStyle=i%2?'rgba(255,209,102,.75)':'rgba(46,230,214,.65)';x.lineWidth=3;
+  x.beginPath();x.moveTo(640+i*42,348);x.lineTo(640+i*150,H);x.stroke()}
+ // side towers
+ for(const t of S.towers){const sc=1-t.d*.72,bx=t.side<0?300-t.off*sc-40:980+t.off*sc,bw=t.w*sc,bh=t.h*sc,by=430;
+  x.fillStyle=t.hue>.5?'#2a1760':'#1b2a6b';x.fillRect(bx,by-bh,bw,bh);
+  x.fillStyle=t.hue>.5?'#ff5d8f':'#2ee6d6';x.fillRect(bx,by-bh,bw,5);
+  x.fillStyle='#ffe08a';for(let r2=0;r2<6;r2++)for(let c=0;c<3;c++)if((r2*3+c+t.lit*10)%3>1)
+   x.fillRect(bx+6+c*bw/3,by-bh+14+r2*bh/7,Math.max(4,bw/7),7)}
+ // hospital rooftop marker right horizon
+ x.fillStyle='#e8fbff';x.fillRect(1015,300,120,48);x.fillStyle='#e63950';
+ x.fillRect(1062,308,26,32);x.fillRect(1049,317,52,14);
+}
+function runwayScene(){
+ sky();x.fillStyle='#20242e';x.beginPath();x.moveTo(250,H);x.lineTo(545,330);x.lineTo(735,330);x.lineTo(1030,H);x.closePath();x.fill();
+ x.strokeStyle='#fff';x.lineWidth=7;x.beginPath();x.moveTo(250,H);x.lineTo(545,330);x.moveTo(1030,H);x.lineTo(735,330);x.stroke();
+ x.fillStyle='#ffd66e';for(let i=0;i<6;i++){const y=345+i*24,w2=5+i*3;x.fillRect(640-w2/2,y,w2,13+i*2)}
+ for(let i=0;i<9;i++){const y=338+i*17,off=105+i*27;x.fillStyle=i%2?'#2ee6d6':'#ff5d8f';
+  x.beginPath();x.arc(640-off,y,5+i*.7,0,7);x.arc(640+off,y,5+i*.7,0,7);x.fill()}
+ txt('HOSPITAL STRIP — WIDE & LIT',640,368,24,'#fff','center');
+}
+function ringDraw(){
+ const r=S.ring,rad=r.r*(0.72+0.28*(1-r.z));
+ x.save();x.shadowColor='#2ee6d6';x.shadowBlur=34;
+ x.strokeStyle='#19f2d8';x.lineWidth=30;x.beginPath();x.arc(r.x,r.y,rad,0,7);x.stroke();
+ x.strokeStyle='#fff7ae';x.lineWidth=9;x.beginPath();x.arc(r.x,r.y,rad,0,7);x.stroke();
+ x.strokeStyle='#ff5d8f';x.lineWidth=6;x.setLineDash([26,20]);x.beginPath();x.arc(r.x,r.y,rad+22,0,7);x.stroke();x.setLineDash([]);
+ x.restore();
+ for(let i=0;i<12;i++){const a=i/12*Math.PI*2;x.fillStyle=i%2?'#ffd66e':'#fff';
+  x.beginPath();x.arc(r.x+Math.cos(a)*rad,r.y+Math.sin(a)*rad,8,0,7);x.fill()}
+ // red cross beacon at top of ring
+ x.fillStyle='#fff';x.beginPath();x.arc(r.x,r.y-rad,24,0,7);x.fill();x.fillStyle='#e63950';
+ x.fillRect(r.x-6,r.y-rad-15,12,30);x.fillRect(r.x-15,r.y-rad-6,30,12);
+ txt('MEDEVAC RING '+(Math.min(9,S.rings+1))+'/9',r.x,r.y+rad-22,26,'#a7fff4','center');
+}
+function plane(px,py,sc,landed){
+ x.save();x.translate(px,py);x.scale(sc,sc);x.rotate(clamp(S.vx*.00045,-.09,.09));
+ x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=16;x.shadowOffsetY=12;
+ // far wing + tail
+ x.fillStyle='#0b7f8c';x.beginPath();x.moveTo(-18,-8);x.lineTo(-92,-78);x.lineTo(-48,-82);x.lineTo(28,-18);x.closePath();x.fill();
+ x.fillStyle='#0aa6b5';x.beginPath();x.moveTo(-148,-18);x.lineTo(-188,-82);x.lineTo(-146,-86);x.lineTo(-104,-24);x.closePath();x.fill();
+ x.fillStyle='#fff';x.beginPath();x.arc(-152,-58,17,0,7);x.fill();x.fillStyle='#e63950';
+ x.fillRect(-157,-70,10,24);x.fillRect(-164,-63,24,10);
+ // fuselage
+ const g=x.createLinearGradient(0,-48,0,48);g.addColorStop(0,'#ffffff');g.addColorStop(.55,'#dff9fb');g.addColorStop(1,'#79d7de');
+ x.fillStyle=g;x.beginPath();x.moveTo(-168,-16);x.quadraticCurveTo(-70,-48,78,-40);
+ x.quadraticCurveTo(172,-30,196,2);x.quadraticCurveTo(172,34,70,42);x.quadraticCurveTo(-80,48,-168,22);
+ x.quadraticCurveTo(-190,2,-168,-16);x.closePath();x.fill();x.shadowBlur=0;
+ x.fillStyle='#0aa6b5';x.fillRect(-160,18,330,13);
+ x.fillStyle='#e63950';x.fillRect(-160,31,330,6);
+ // cockpit + lit windows
+ x.fillStyle='#123a6e';x.beginPath();x.moveTo(112,-34);x.quadraticCurveTo(166,-26,188,-4);x.lineTo(112,-4);x.closePath();x.fill();
+ x.fillStyle='#aef4ff';x.fillRect(126,-28,24,17);x.fillRect(156,-24,20,15);
+ for(let i=0;i<7;i++){x.fillStyle=i%2?'#ffe08a':'#bffcff';x.beginPath();x.roundRect(-96+i*30,-25,19,17,5);x.fill()}
+ // big red cross
+ x.fillStyle='#fff';x.beginPath();x.arc(-28,2,31,0,7);x.fill();x.strokeStyle='#0aa6b5';x.lineWidth=4;x.stroke();
+ x.fillStyle='#e63950';x.fillRect(-36,-20,16,44);x.fillRect(-50,-6,44,16);
+ txt('NIGHTINGALE',78,14,20,'#075b6e','center');
+ // near wing + engine
+ x.fillStyle='#12b5c4';x.beginPath();x.moveTo(6,30);x.lineTo(-60,94);x.lineTo(-20,96);x.lineTo(56,34);x.closePath();x.fill();
+ x.fillStyle='#e63950';x.beginPath();x.moveTo(-60,94);x.lineTo(-20,96);x.lineTo(-30,80);x.lineTo(-50,78);x.closePath();x.fill();
+ x.fillStyle='#173a6e';x.beginPath();x.roundRect(18,38,62,30,14);x.fill();
+ x.fillStyle='#aef4ff';x.beginPath();x.ellipse(76,53,10,13,0,0,7);x.fill();
+ // beacon + gear
+ x.fillStyle=(Math.floor(S.t*3)%2?'#ff3355':'#ffd66e');x.beginPath();x.arc(-8,-46,8,0,7);x.fill();
+ x.strokeStyle='#173a6e';x.lineWidth=7;x.beginPath();x.moveTo(96,40);x.lineTo(104,68);x.moveTo(-72,42);x.lineTo(-78,68);x.stroke();
+ x.fillStyle='#111';x.beginPath();x.arc(106,72,13,0,7);x.arc(-80,72,13,0,7);x.fill();
+ x.restore();
+}
+function gauge(px,py,label,val,col){
+ txt(label,px,py+6,20,'#d9fbff');x.fillStyle='rgba(255,255,255,.18)';x.beginPath();x.roundRect(px+82,py-13,118,20,7);x.fill();
+ x.fillStyle=col;x.beginPath();x.roundRect(px+82,py-13,118*clamp(val,0,100)/100,20,7);x.fill();
+ txt(Math.round(val)+'',px+262,py+6,20,'#fff','right');
+}
+function hud(){
+ // top bar
+ panel(8,8,1264,52,'rgba(10,8,44,.92)');
+ txt('✚ NIGHTINGALE AIR',20,44,30,'#fff');txt('SCORE '+S.score.toLocaleString(),330,44,27,'#ffd66e');
+ txt('ALT '+Math.round(S.alt)+' FT',560,44,27,'#a7fff4');txt('SPD '+Math.round(S.speed)+' KT',770,44,27,'#fff');
+ txt('HDG '+String(Math.round(S.hdg)).padStart(3,'0')+'°',965,44,27,'#ffb3c8');
+ txt('LEG '+S.leg+'/3',1140,44,27,'#8affc1');
+ // goals left
+ panel(10,68,308,196);
+ txt('RESCUE GOALS',24,100,27,'#ffd66e');
+ const g=[[S.rings>=3,'Rings '+Math.min(9,S.rings)+'/9 threaded'],[S.patient,'Patient picked up'],
+ [S.rings>=9,'Deliver across 3 legs'],[S.phase==='land'||S.mode==='win','Land hospital strip']];
+ g.forEach((r,i)=>txt((r[0]?'✓ ':'□ ')+r[1],24,138+i*34,26,r[0]?'#8affc1':'#fff'));
+ // gauges right (8)
+ panel(962,68,308,196);
+ txt('VITALS & SYSTEMS',976,96,24,'#ffd66e');
+ const gs=[['FUEL',S.fuel,'#ffb36b'],['O2',S.o2,'#2ee6d6'],['HULL',S.hull,'#8affc1'],['WIND',S.wind*4,'#ff8fab'],
+ ['ENG',S.parts.eng,'#a7fff4'],['CABIN',S.patient?88:64,'#ffd66e'],['RADIO',92,'#c4b5fd'],['LIGHTS',97,'#fff3c4']];
+ gs.forEach((r,i)=>gauge(976,120+i*19,r[0],r[1],r[2]));
+ // streak banner clean center-top
+ panel(470,68,340,46,'rgba(120,10,70,.92)');
+ txt('STREAK x'+S.streak+'   •   MULTIPLIER x'+S.mult,640,100,27,'#fff','center');
+ if(S.msg)txt(S.msg,640,142,24,'#fff3c4','center');
+ // mini chart bottom-left
+ panel(10,356,308,114);txt('CITY CHART',24,384,22,'#ffd66e');
+ x.strokeStyle='#2ee6d6';x.lineWidth=3;x.beginPath();x.moveTo(30,448);x.bezierCurveTo(100,398,180,442,300,386);x.stroke();
+ x.strokeStyle='#ff5d8f';x.beginPath();x.moveTo(30,398);x.lineTo(300,448);x.stroke();
+ for(let i=0;i<9;i++){x.fillStyle=i<S.rings?'#8affc1':'#ffd66e';x.beginPath();x.arc(42+i*30,438-i*6,7,0,7);x.fill()}
+ x.fillStyle='#fff';x.beginPath();x.arc(42+S.rings*30,438-S.rings*6,10,0,7);x.fill();
+ x.fillStyle='#e63950';x.fillRect(38+S.rings*30,430-S.rings*6,8,16);x.fillRect(34+S.rings*30,434-S.rings*6,16,8);
+ txt('RIVER → HOSPITAL ✚',164,466,20,'#a7fff4','center');
+ // decision / controls center-bottom
+ panel(386,382,508,88,S.decision?'rgba(90,8,60,.94)':'rgba(10,8,44,.88)');
+ if(S.decision){txt(S.decision.q,640,414,28,'#ffd66e','center');
+  txt(S.decision.a,640,450,27,'#8affc1','center');txt(S.decision.b,640,450,27,'#8affc1','center');
+  // side-by-side redraw clean
+  x.fillStyle='rgba(90,8,60,1)';x.fillRect(392,420,496,44);
+  txt(S.decision.a,512,450,25,'#8affc1','center');txt(S.decision.b,768,450,25,'#a7fff4','center');}
+ else{txt('WASD / ARROWS STEER • SHIFT BOOST',640,416,24,'#fff','center');
+  txt('SPACE BRAKE • 1/2 DECIDE • P PAUSE',640,450,24,'#a7fff4','center')}
+ // radio + airframe bottom-right
+ panel(962,276,308,194);
+ txt('RADIO',976,302,22,'#ffd66e');
+ S.radio.slice(0,3).forEach((r,i)=>txt(r.length>27?r.slice(0,27):r,976,328+i*24,20,i?'#d9fbff':'#fff'));
+ txt('AIRFRAME',976,410,22,'#ffd66e');
+ // tiny plane diagram per-part
+ x.fillStyle=S.parts.nose>70?'#8affc1':'#ff8fab';x.beginPath();x.ellipse(1120,438,62,15,0,0,7);x.fill();
+ x.fillStyle=S.parts.wingL>70?'#2ee6d6':'#ff8fab';x.fillRect(1092,414,22,30);
+ x.fillStyle=S.parts.wingR>70?'#2ee6d6':'#ffb36b';x.fillRect(1092,442,22,24);
+ x.fillStyle=S.parts.tail>70?'#ffd66e':'#ff8fab';x.fillRect(1052,420,16,30);
+ x.fillStyle='#e63950';x.fillRect(1114,430,10,16);x.fillRect(1111,433,16,10);
+ txt('NOSE '+Math.round(S.parts.nose)+' WING '+Math.round(S.parts.wingL)+' TAIL '+Math.round(S.parts.tail),976,466,20,'#fff');
+}
+function draw(){
+ x.save();if(S.shake)x.translate(rr(-S.shake,S.shake),rr(-S.shake,S.shake));
+ if(SHOT==='runway'||S.phase==='land'||S.mode==='win')runwayScene();else sky();
+ if(S.mode!=='win'&&S.phase!=='land')ringDraw();
+ const landed=S.mode==='win';
+ plane(landed?640:S.px,landed?330:S.py,landed?.92:.84,landed);
+ x.restore();
+ if(S.flash>0){x.fillStyle=`rgba(140,255,210,${S.flash*.22})`;x.fillRect(0,0,W,H)}
+ hud();
+ if(S.mode==='title'){
+   panel(300,118,680,250,'rgba(13,10,58,.94)');
+   txt('NIGHTINGALE AIR',640,182,54,'#fff','center');txt('ROOFTOP RESCUE',640,232,40,'#ffd66e','center');
+   txt('Thread medevac rings • rescue • deliver • land',640,276,26,'#a7fff4','center');
+   txt('ENTER / CLICK TO FLY',640,326,32,'#8affc1','center');
+ }
+ if(S.mode==='pause'){panel(440,190,400,110);txt('PAUSED — P TO RESUME',640,258,34,'#fff','center')}
+ if(S.mode==='win'){panel(330,96,620,150,'rgba(8,70,50,.94)');
+   txt('PATIENT DELIVERED! ✚',640,158,44,'#fff','center');
+   txt('SCORE '+S.score.toLocaleString()+' • RINGS '+S.rings+'/9 • HULL '+Math.round(S.hull),640,204,28,'#ffd66e','center');
+   txt('ENTER / R TO FLY AGAIN',640,238,24,'#a7fff4','center')}
+ if(S.mode==='lose'){panel(330,150,620,150,'rgba(90,8,40,.94)');
+   txt('RESCUE ABORTED',640,212,44,'#fff','center');
+   txt('Fuel / oxygen / hull ran out — R to retry',640,258,26,'#ffd66e','center')}
+}
+function preset(){
+ fresh('play');
+ if(SHOT==='title'){S.mode='title';S.rings=0;S.streak=0;S.mult=1;S.score=0}
+ else if(SHOT==='cover'){S.rings=4;S.leg=2;S.patient=true;S.streak=5;S.mult=3;S.score=4850;S.t=12;
+   S.decision=DECISIONS[1];S.msg='RING 4/9  +900';S.px=492;S.py=235;S.ring={x:775,y:218,r:150,z:.25}}
+ else if(SHOT==='runway'){S.rings=9;S.leg=3;S.patient=true;S.streak=7;S.mult=4;S.score=9200;S.phase='land';
+   S.px=600;S.py=250;S.speed=96;S.alt=620;S.msg='FINAL — ALIGN & SLOW'}
+ else if(SHOT==='win'){S.rings=9;S.leg=3;S.patient=true;S.streak=8;S.mult=5;S.score=12480;S.phase='land';S.mode='win';S.win=true}
+ else if(SHOT){S.rings=2;S.streak=2;S.mult=2;S.score=1500}
+ draw();
+}
+function runTest(){
+ fresh('play');let n=0;while(S.mode==='play'&&n<4000){step(1/30,true,false);n++}
+ const autoWin=S.mode==='win',autoScore=S.score;
+ fresh('play');n=0;while(S.mode==='play'&&n<4000){step(1/30,false,true);n++}
+ const idleLose=S.mode==='lose';
+ const ok=autoWin&&idleLose;
+ document.title=(ok?'PASS':'FAIL')+' autopilot='+(autoWin?'win':'no-win')+' idle='+(idleLose?'lose':'no-lose');
+ x.fillStyle='#0b2a1e';x.fillRect(0,0,W,H);
+ txt(ok?'TEST PASS':'TEST FAIL',640,190,64,ok?'#8affc1':'#ff8fab','center');
+ txt('Autopilot: '+(autoWin?'WIN':'NO WIN')+'  score '+autoScore,640,260,34,'#fff','center');
+ txt('Idle: '+(idleLose?'LOSE':'NO LOSE'),640,315,34,'#fff','center');
+ console.log(document.title);
+}
+if(TEST)runTest();
+else if(SHOT)preset();
+else{fresh('title');let last=performance.now();
+ (function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;step(dt,false,false);draw();requestAnimationFrame(loop)})(last)}
+</script></body></html>
